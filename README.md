@@ -261,6 +261,10 @@ Other changes:
 - All responses are typed frozen dataclasses
 - Removed `dev_mode` / `RequestMock` in favor of standard test mocking
 
+## Development
+
+Live smoke test (one real request with an invalid key; expects errorCode 100, sends no SMS) against the installed package: `python scripts/smoke.py`.
+
 ## License
 
 MIT

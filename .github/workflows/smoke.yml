@@ -1,0 +1,64 @@
+name: Live smoke test (PyPI)
+
+# Installs the LATEST gosms-python from PyPI into an empty venv and makes one
+# real call with an invalid key (must get errorCode 100). Catches API-side
+# changes that break already-published versions, and checks each new release.
+
+on:
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    # workflow_run: only after a successful Release run on a push to main
+    # (Release also runs on PRs, which never publish).
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+       github.event.workflow_run.event == 'push' &&
+       github.event.workflow_run.head_branch == 'main')
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install gosms-python from PyPI into a fresh venv
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          python -m venv "$RUNNER_TEMP/smoke-venv"
+          PIP="$RUNNER_TEMP/smoke-venv/bin/pip"
+          SPEC="gosms-python[async]"
+          if [ "$EVENT" = "workflow_run" ]; then
+            # Right after a release: wait (up to ~10 min) for PyPI to serve
+            # the version of the latest GitHub release.
+            TAG=$(gh release view --repo "$GITHUB_REPOSITORY" --json tagName -q .tagName)
+            SPEC="gosms-python[async]==${TAG#v}"
+          fi
+          for i in $(seq 1 20); do
+            if "$PIP" install --no-cache-dir "$SPEC"; then
+              exit 0
+            fi
+            echo "$SPEC not installable yet (attempt $i/20), retrying in 30s"
+            sleep 30
+          done
+          echo "::error::$SPEC never became installable from PyPI"
+          exit 1
+
+      - name: Live smoke test
+        working-directory: ${{ runner.temp }}
+        run: '"$RUNNER_TEMP/smoke-venv/bin/python" "$GITHUB_WORKSPACE/scripts/smoke.py"'

@@ -32,8 +32,37 @@ jobs:
       - name: Test
         run: pytest --tb=short -q
 
-  release:
+  # Live smoke test of the BUILT wheel installed into a fresh venv (one real
+  # call to production with an invalid key; must get errorCode 100). Runs on
+  # PRs too. On main it gates `release`, so a broken build never gets a tag,
+  # a GitHub release or a PyPI upload.
+  smoke-gate:
     needs: test
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Build package
+        run: |
+          pip install build
+          python -m build
+
+      - name: Install wheel into a fresh venv
+        run: |
+          python -m venv "$RUNNER_TEMP/smoke-venv"
+          "$RUNNER_TEMP/smoke-venv/bin/pip" install "$(ls dist/*.whl)[async]"
+
+      - name: Live smoke test
+        working-directory: ${{ runner.temp }}
+        run: '"$RUNNER_TEMP/smoke-venv/bin/python" "$GITHUB_WORKSPACE/scripts/smoke.py"'
+
+  release:
+    needs: [test, smoke-gate]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     outputs:
@@ -79,6 +108,12 @@ jobs:
 
       - name: Build package
         run: python -m build
+
+      - name: Live smoke test of the exact artifact
+        run: |
+          python -m venv "$RUNNER_TEMP/smoke-venv"
+          "$RUNNER_TEMP/smoke-venv/bin/pip" install "$(ls dist/*.whl)[async]"
+          cd "$RUNNER_TEMP" && "$RUNNER_TEMP/smoke-venv/bin/python" "$GITHUB_WORKSPACE/scripts/smoke.py"
 
       - name: Publish to PyPI
         run: twine upload dist/*
