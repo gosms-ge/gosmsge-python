@@ -21,6 +21,11 @@ BLACKLIST_LIST_LIMIT_MAX = 500
 logger = logging.getLogger("gosms")
 
 
+def _is_sequence(value: Any) -> bool:
+    """Any ``collections.abc.Sequence`` except str/bytes-like values."""
+    return isinstance(value, Sequence) and not isinstance(value, (str, bytes, bytearray))
+
+
 @cache
 def _user_agent() -> str:
     """``gosms-python/<sdk version> python/<x.y.z>``.
@@ -118,7 +123,7 @@ class _BaseClient:
     def _build_blacklist_check_payload(
         self, numbers: Sequence[str], destination_addr: str | None
     ) -> dict[str, Any]:
-        if isinstance(numbers, str) or not isinstance(numbers, (list, tuple)) or len(numbers) == 0:
+        if not _is_sequence(numbers) or len(numbers) == 0:
             raise TypeError("numbers is required and must be a non-empty list")
         if len(numbers) > BLACKLIST_CHECK_MAX:
             raise ValueError(f"numbers must contain at most {BLACKLIST_CHECK_MAX} items")
@@ -170,7 +175,7 @@ class _BaseClient:
         destination_addr: str | None,
         max_items: int,
     ) -> dict[str, Any]:
-        if isinstance(entries, str) or not isinstance(entries, (list, tuple)) or len(entries) == 0:
+        if not _is_sequence(entries) or len(entries) == 0:
             raise TypeError("entries is required and must be a non-empty list")
         if len(entries) > max_items:
             raise ValueError(f"entries must contain at most {max_items} items")

@@ -410,3 +410,44 @@ class TestUserAgent:
         from gosms._base import _user_agent
 
         assert _user_agent().startswith(f"gosms-python/{gosms.__version__} ")
+
+
+class TestSequenceInputs:
+    @responses.activate
+    def test_userlist_and_generic_sequences_accepted(self, api_key):
+        from collections import UserList
+
+        responses.add(responses.POST, f"{BL_URL}/check", json=CHECK_RESPONSE)
+        responses.add(responses.POST, BL_URL, json=ADD_RESPONSE)
+        responses.add(responses.DELETE, BL_URL, json=REMOVE_RESPONSE)
+        sms = SMS(api_key)
+
+        sms.blacklist_check(UserList(["995555123456"]))
+        sms.blacklist_add(UserList(["995555123456", BlacklistEntry("995555654321", "91000")]))
+        sms.blacklist_remove(("995555123456",))
+
+        bodies = [json.loads(c.request.body) for c in responses.calls]
+        assert bodies[0] == {"numbers": ["995555123456"]}
+        assert bodies[1]["entries"][1] == {"number": "995555654321", "destinationAddr": "91000"}
+        assert bodies[2] == {"entries": [{"number": "995555123456"}]}
+
+    @pytest.mark.parametrize("bad", ["995555123456", b"995555123456", bytearray(b"1"), {"995555123456"}, None])
+    def test_str_bytes_and_non_sequences_rejected(self, api_key, bad):
+        sms = SMS(api_key)
+        with pytest.raises(TypeError):
+            sms.blacklist_check(bad)  # type: ignore[arg-type]
+        with pytest.raises(TypeError):
+            sms.blacklist_add(bad)  # type: ignore[arg-type]
+        with pytest.raises(TypeError):
+            sms.blacklist_remove(bad)  # type: ignore[arg-type]
+
+    @pytest.mark.asyncio
+    async def test_async_userlist_accepted(self, httpx_mock, api_key):
+        from collections import UserList
+
+        httpx_mock.add_response(method="POST", url=f"{BL_URL}/check", json=CHECK_RESPONSE)
+        async with AsyncSMS(api_key) as sms:
+            await sms.blacklist_check(UserList(["995555123456"]))
+            with pytest.raises(TypeError):
+                await sms.blacklist_check("995555123456")  # type: ignore[arg-type]
+        assert json.loads(httpx_mock.get_request().content) == {"numbers": ["995555123456"]}
