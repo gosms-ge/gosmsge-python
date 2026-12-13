@@ -3,7 +3,7 @@ from gosms.client import SMS
 from gosms.exceptions import GoSmsApiError, GoSmsErrorCode
 from gosms.types import BlacklistEntry, RateLimitInfo
 
-__version__ = "2.2.0"
+__version__ = "1.2.0"
 __all__ = ["SMS", "GoSmsApiError", "GoSmsErrorCode", "RateLimitInfo", "BlacklistEntry"]
 
 try:
