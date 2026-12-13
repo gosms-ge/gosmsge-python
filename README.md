@@ -104,6 +104,60 @@ result = sms.create_sender("MyBrand")
 print(result.success)  # True
 ```
 
+### Blacklist (opt-out list)
+
+Manage your organization's SMS blacklist. These endpoints need the matching
+permission on your API key (blacklist **read**, **write** or **delete**,
+configured in the GoSMS.GE panel; **delete** is enabled by a GoSMS.GE admin).
+
+> **Note:** unlike the other endpoints, the blacklist endpoints authenticate
+> with the `X-Api-Key` header only. The SDK handles this for you -- just keep
+> using the same client.
+
+```python
+from gosms import BlacklistEntry
+
+# Check numbers (1-1000). Without destination_addr, an opt-out from any short
+# code blocks the number -- the same rule send()/send_bulk() apply.
+result = sms.blacklist_check(["995555123456", "995555654321"])
+for r in result.results:
+    print(r.input, r.blocked, r.invalid)
+
+# Add numbers (1-1000). Plain strings use destination_addr (None = org-wide);
+# BlacklistEntry sets a short code per number.
+result = sms.blacklist_add(["995555123456", BlacklistEntry("995555654321", "91000")])
+print([r.status for r in result.results])  # ["added", "exists"]
+
+# Remove numbers (1-100 per request, 1000 per API key per day).
+# Removing a number lets advertising reach that person again.
+result = sms.blacklist_remove(["995555123456"])
+print(result.results[0].status)  # "removed" / "not_found" / "invalid"
+```
+
+Sync the full list (change feed, ordered by `updated_at`). Without
+`updated_since` you get current entries only; with it, entries changed at or
+after that time, including removed ones (`deleted=True`). The bound is inclusive:
+
+```python
+# One page at a time
+page = sms.blacklist_list(limit=500)
+while True:
+    for item in page.items:
+        print(item.number, item.destination_addr, item.deleted)
+    if not page.next_cursor:
+        break
+    page = sms.blacklist_list(limit=500, cursor=page.next_cursor)
+
+# Or let the SDK follow next_cursor for you (async: `async for`)
+last_seen = None
+for item in sms.blacklist_iter(updated_since="2026-12-01T00:00:00Z"):
+    last_seen = item.updated_at  # start the next sync from here
+```
+
+`destination_addr` on `blacklist_list()` / `blacklist_iter()` is tri-state:
+`None` (default) returns all entries, `""` returns only entries **without** a
+short code, and `"91000"` returns only entries for that short code.
+
 ## Async Usage
 
 ```python
@@ -157,6 +211,8 @@ sms = SMS(
 )
 ```
 
+Every request carries a `User-Agent: gosms-python/<sdk version> python/<python version>` header.
+
 ## Error Handling
 
 ```python
@@ -205,7 +261,10 @@ except GoSmsApiError as e:
 | 110 | `ACCOUNT_LOCKED` | Account temporarily locked |
 | 111 | `OTP_EXPIRED` | OTP code expired |
 | 112 | `OTP_ALREADY_USED` | OTP already verified |
-| 113 | `INVALID_NO_SMS_NUMBER` | Invalid no-SMS number |
+| 113 | `INVALID_NO_SMS_NUMBER` | Invalid no-SMS number / `destinationAddr` |
+| 117 | `BLACKLIST_DAILY_DELETE_LIMIT` | Daily blacklist delete limit reached for this API key |
+| 118 | `BLACKLIST_TOO_MANY_REQUESTS` | Too many blacklist requests / temporarily unavailable (retryable) |
+| 119 | `BLACKLIST_PERMISSION_DENIED` | API key lacks the blacklist read/write/delete permission |
 
 ## Response Types
 
@@ -220,6 +279,11 @@ All methods return typed frozen dataclasses:
 | `status()` | `CheckStatusResponse` | `success`, `status`, `message_id` |
 | `balance()` | `BalanceResponse` | `success`, `balance` |
 | `create_sender()` | `SenderCreateResponse` | `success` |
+| `blacklist_check()` | `BlacklistCheckResponse` | `success`, `results` (`input`, `number`, `blocked`, `invalid`) |
+| `blacklist_list()` | `BlacklistListResponse` | `success`, `items`, `next_cursor` |
+| `blacklist_iter()` | iterator of `BlacklistListItem` | `number`, `destination_addr`, `created_at`, `updated_at`, `deleted` |
+| `blacklist_add()` | `BlacklistUpdateResponse` | `success`, `results` (`input`, `number`, `destination_addr`, `status`, `error`) |
+| `blacklist_remove()` | `BlacklistUpdateResponse` | `success`, `results` |
 
 ### RateLimitInfo
 
