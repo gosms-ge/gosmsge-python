@@ -2,9 +2,19 @@
 from __future__ import annotations
 
 import logging
-from typing import Any
+from collections.abc import Sequence
+from typing import Any, Union
 
 from gosms.exceptions import GoSmsApiError
+from gosms.types import BlacklistEntry
+
+BlacklistEntryLike = Union[str, BlacklistEntry]
+
+BLACKLIST_ENDPOINT = "public/blacklist"
+BLACKLIST_CHECK_MAX = 1000
+BLACKLIST_ADD_MAX = 1000
+BLACKLIST_REMOVE_MAX = 100
+BLACKLIST_LIST_LIMIT_MAX = 500
 
 logger = logging.getLogger("gosms")
 
@@ -67,6 +77,91 @@ class _BaseClient:
     def _validate_string(self, value: Any, param_name: str) -> None:
         if not value or not isinstance(value, str):
             raise TypeError(f"{param_name} is required and must be a string")
+
+    # --- Public Blacklist API helpers -------------------------------------
+    # These endpoints authenticate ONLY via the X-Api-Key header; the API key
+    # must never be sent in the body or the query string.
+
+    def _blacklist_headers(self) -> dict[str, str]:
+        return {"X-Api-Key": self._api_key}
+
+    @staticmethod
+    def _validate_optional_string(value: Any, param_name: str) -> None:
+        if value is not None and not isinstance(value, str):
+            raise TypeError(f"{param_name} must be a string")
+
+    def _build_blacklist_check_payload(
+        self, numbers: Sequence[str], destination_addr: str | None
+    ) -> dict[str, Any]:
+        if isinstance(numbers, str) or not isinstance(numbers, (list, tuple)) or len(numbers) == 0:
+            raise TypeError("numbers is required and must be a non-empty list")
+        if len(numbers) > BLACKLIST_CHECK_MAX:
+            raise ValueError(f"numbers must contain at most {BLACKLIST_CHECK_MAX} items")
+        for n in numbers:
+            self._validate_string(n, "numbers[]")
+        self._validate_optional_string(destination_addr, "destination_addr")
+
+        payload: dict[str, Any] = {"numbers": list(numbers)}
+        if destination_addr is not None:
+            payload["destinationAddr"] = destination_addr
+        return payload
+
+    def _build_blacklist_list_params(
+        self,
+        destination_addr: str | None,
+        number: str | None,
+        updated_since: str | None,
+        cursor: str | None,
+        limit: int | None,
+    ) -> dict[str, str]:
+        self._validate_optional_string(destination_addr, "destination_addr")
+        self._validate_optional_string(number, "number")
+        self._validate_optional_string(updated_since, "updated_since")
+        self._validate_optional_string(cursor, "cursor")
+        if limit is not None:
+            if isinstance(limit, bool) or not isinstance(limit, int):
+                raise TypeError("limit must be an integer")
+            if not 1 <= limit <= BLACKLIST_LIST_LIMIT_MAX:
+                raise ValueError(f"limit must be between 1 and {BLACKLIST_LIST_LIMIT_MAX}")
+
+        params: dict[str, str] = {}
+        # Tri-state: None -> omit (all entries); "" -> send empty value
+        # (only entries WITHOUT a short code); "123" -> that short code.
+        if destination_addr is not None:
+            params["destinationAddr"] = destination_addr
+        if number:
+            params["number"] = number
+        if updated_since:
+            params["updatedSince"] = updated_since
+        if cursor:
+            params["cursor"] = cursor
+        if limit is not None:
+            params["limit"] = str(limit)
+        return params
+
+    def _build_blacklist_entries_payload(
+        self,
+        entries: Sequence[BlacklistEntryLike],
+        destination_addr: str | None,
+        max_items: int,
+    ) -> dict[str, Any]:
+        if isinstance(entries, str) or not isinstance(entries, (list, tuple)) or len(entries) == 0:
+            raise TypeError("entries is required and must be a non-empty list")
+        if len(entries) > max_items:
+            raise ValueError(f"entries must contain at most {max_items} items")
+        self._validate_optional_string(destination_addr, "destination_addr")
+
+        rows: list[dict[str, Any]] = []
+        for entry in entries:
+            if isinstance(entry, BlacklistEntry):
+                self._validate_string(entry.number, "entries[].number")
+                self._validate_optional_string(entry.destination_addr, "entries[].destination_addr")
+                rows.append(entry.to_dict())
+            elif isinstance(entry, str) and entry:
+                rows.append(BlacklistEntry(entry, destination_addr).to_dict())
+            else:
+                raise TypeError("entries must contain non-empty strings or BlacklistEntry objects")
+        return {"entries": rows}
 
     def _log(self, *args: Any) -> None:
         if self._debug:

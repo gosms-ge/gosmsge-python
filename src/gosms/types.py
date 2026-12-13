@@ -195,3 +195,128 @@ class SenderCreateResponse:
         return cls(
             success=data.get("success", False),
         )
+
+
+# --- Public Blacklist API ----------------------------------------------------
+
+
+@dataclass(frozen=True)
+class BlacklistEntry:
+    """A number to add to / remove from the blacklist.
+
+    ``destination_addr`` is the short code (no-SMS number) the opt-out applies
+    to. Leave it ``None`` for an organization-wide opt-out.
+    """
+
+    number: str
+    destination_addr: str | None = None
+
+    def to_dict(self) -> dict[str, Any]:
+        data: dict[str, Any] = {"number": self.number}
+        if self.destination_addr is not None:
+            data["destinationAddr"] = self.destination_addr
+        return data
+
+
+@dataclass(frozen=True)
+class BlacklistCheckResult:
+    input: str
+    blocked: bool
+    number: str | None = None
+    invalid: bool = False
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> BlacklistCheckResult:
+        return cls(
+            input=data.get("input", ""),
+            blocked=data.get("blocked", False),
+            number=data.get("number"),
+            invalid=data.get("invalid", False),
+        )
+
+
+@dataclass(frozen=True)
+class BlacklistCheckResponse:
+    success: bool
+    results: list[BlacklistCheckResult] = field(default_factory=list)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> BlacklistCheckResponse:
+        return cls(
+            success=data.get("success", False),
+            results=[BlacklistCheckResult.from_dict(r) for r in data.get("results") or []],
+        )
+
+
+@dataclass(frozen=True)
+class BlacklistListItem:
+    number: str
+    destination_addr: str | None
+    created_at: str
+    updated_at: str
+    deleted: bool
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> BlacklistListItem:
+        return cls(
+            number=data.get("number", ""),
+            destination_addr=data.get("destinationAddr"),
+            created_at=data.get("createdAt", ""),
+            updated_at=data.get("updatedAt", ""),
+            deleted=data.get("deleted", False),
+        )
+
+
+@dataclass(frozen=True)
+class BlacklistListResponse:
+    success: bool
+    items: list[BlacklistListItem] = field(default_factory=list)
+    next_cursor: str = ""
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> BlacklistListResponse:
+        return cls(
+            success=data.get("success", False),
+            items=[BlacklistListItem.from_dict(i) for i in data.get("items") or []],
+            next_cursor=data.get("nextCursor") or "",
+        )
+
+
+@dataclass(frozen=True)
+class BlacklistRowResult:
+    """Per-entry outcome of ``blacklist_add`` / ``blacklist_remove``.
+
+    ``status`` is ``added`` / ``exists`` / ``invalid`` for add and
+    ``removed`` / ``not_found`` / ``invalid`` for remove.
+    """
+
+    input: str
+    status: str
+    number: str | None = None
+    destination_addr: str | None = None
+    error: str | None = None
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> BlacklistRowResult:
+        return cls(
+            input=data.get("input", ""),
+            status=data.get("status", ""),
+            number=data.get("number"),
+            destination_addr=data.get("destinationAddr"),
+            error=data.get("error"),
+        )
+
+
+@dataclass(frozen=True)
+class BlacklistUpdateResponse:
+    """Response of ``blacklist_add`` and ``blacklist_remove``."""
+
+    success: bool
+    results: list[BlacklistRowResult] = field(default_factory=list)
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> BlacklistUpdateResponse:
+        return cls(
+            success=data.get("success", False),
+            results=[BlacklistRowResult.from_dict(r) for r in data.get("results") or []],
+        )
