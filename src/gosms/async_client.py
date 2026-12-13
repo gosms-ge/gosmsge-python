@@ -239,7 +239,9 @@ class AsyncSMS(_BaseClient):
         """Fetch one page of the blacklist change feed.
 
         Requires the API key's blacklist **read** permission. Items are ordered
-        by ``updated_at``; removed entries stay in the feed with ``deleted=True``.
+        by ``updated_at``; without ``updated_since`` only current
+        entries are returned; with it, entries changed at or after that time,
+        including removed ones (``deleted=True``). The bound is inclusive.
         Follow ``next_cursor`` until it is empty (or use :meth:`blacklist_iter`),
         and start the next sync from the last ``updated_at`` you saw.
 

@@ -134,8 +134,9 @@ result = sms.blacklist_remove(["995555123456"])
 print(result.results[0].status)  # "removed" / "not_found" / "invalid"
 ```
 
-Sync the full list (change feed, ordered by `updated_at`; removed entries come
-back with `deleted=True`):
+Sync the full list (change feed, ordered by `updated_at`). Without
+`updated_since` you get current entries only; with it, entries changed at or
+after that time, including removed ones (`deleted=True`). The bound is inclusive:
 
 ```python
 # One page at a time
