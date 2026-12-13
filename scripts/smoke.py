@@ -27,6 +27,7 @@ API_KEY = "invalid-smoke-test-key"
 EXPECTED_ERROR_CODE = 100
 ATTEMPTS = 3
 RETRY_DELAY_S = 10
+TIMEOUT_S = 30  # SDK default
 
 
 class Retryable(Exception):
@@ -38,33 +39,42 @@ class Failed(Exception):
 
 
 def _classify(exc: BaseException | None, status: int | None) -> None:
-    """Raise Retryable/Failed for an outcome; return normally on PASS."""
+    """Raise Retryable/Failed for an outcome; return normally on PASS.
+
+    Order matters:
+    1. Network errors / timeouts are transient whatever status was recorded
+       (the status hook fires before the body is read, so a body-read timeout
+       can follow a recorded 200/400).
+    2. Any 5xx is transient whatever the body says -- a 503 that happens to
+       carry errorCode 100 must NOT pass the gate.
+    3. PASS only on GoSmsApiError errorCode 100 with a non-5xx status.
+    """
     from gosms import GoSmsApiError
 
+    if exc is not None and _is_network_error(exc):
+        raise Retryable(f"network error (HTTP {status}): {type(exc).__name__}: {exc}")
+    if status is not None and status >= 500:
+        raise Retryable(f"HTTP {status}: {type(exc).__name__ if exc else 'no error'}: {exc}")
     if exc is None:
         raise Failed(f"call SUCCEEDED with an invalid key (HTTP {status}) -- expected errorCode {EXPECTED_ERROR_CODE}")
+    if isinstance(exc, GoSmsApiError) and exc.error_code == EXPECTED_ERROR_CODE:
+        return
     if isinstance(exc, GoSmsApiError):
-        if exc.error_code == EXPECTED_ERROR_CODE:
-            return
-        if status is not None and status >= 500:
-            raise Retryable(f"HTTP {status}: {exc!r}")
         raise Failed(f"wrong API error (HTTP {status}): {exc!r}")
-    if status is not None and status >= 500:
-        raise Retryable(f"HTTP {status}: {type(exc).__name__}: {exc}")
-    if status is None and _is_network_error(exc):
-        raise Retryable(f"network error: {type(exc).__name__}: {exc}")
     raise Failed(f"HTTP {status}: {type(exc).__name__}: {exc}")
 
 
 def _is_network_error(exc: BaseException) -> bool:
+    """Connection errors and timeouts, including body-read timeouts."""
     import requests
 
-    if isinstance(exc, (requests.ConnectionError, requests.Timeout)):
+    if isinstance(exc, (requests.ConnectionError, requests.Timeout, requests.exceptions.ChunkedEncodingError)):
         return True
     try:
         import httpx
     except ImportError:
         return False
+    # TransportError covers ConnectError, ReadTimeout, ReadError, RemoteProtocolError, ...
     return isinstance(exc, httpx.TransportError)
 
 
@@ -91,10 +101,10 @@ def _with_retries(name: str, attempt_fn: Callable[[], tuple[BaseException | None
 def _sync_attempt() -> tuple[BaseException | None, int | None]:
     from gosms import SMS
 
-    sms = SMS(API_KEY)
+    sms = SMS(API_KEY, timeout=TIMEOUT_S)
     if os.environ.get("GOSMS_SMOKE_BASE_URL"):
         sms.BASE_URL = os.environ["GOSMS_SMOKE_BASE_URL"]
-    seen: dict[str, Any] = {}
+    seen: dict[str, Any] = {}  # fresh per attempt: no stale status from a previous try
     # Observe the HTTP status only (the SDK doesn't expose it on errors).
     sms._session.hooks["response"].append(lambda r, *a, **k: seen.update(status=r.status_code))
     try:
@@ -108,7 +118,7 @@ def _async_attempt() -> tuple[BaseException | None, int | None]:
     from gosms import AsyncSMS
 
     async def run() -> tuple[BaseException | None, int | None]:
-        sms = AsyncSMS(API_KEY)
+        sms = AsyncSMS(API_KEY, timeout=TIMEOUT_S)
         if os.environ.get("GOSMS_SMOKE_BASE_URL"):
             sms.BASE_URL = os.environ["GOSMS_SMOKE_BASE_URL"]
         seen: dict[str, Any] = {}
