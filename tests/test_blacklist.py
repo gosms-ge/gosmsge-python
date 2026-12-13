@@ -362,3 +362,51 @@ class TestExistingEndpointsUnchanged:
         req = responses.calls[0].request
         assert json.loads(req.body)["api_key"] == api_key
         assert "X-Api-Key" not in req.headers
+
+
+class TestUserAgent:
+    UA_RE = r"^gosms-python/\d+\.\d+\.\d+\S* python/\d+\.\d+\.\d+\S*$"
+
+    def _assert_ua(self, ua: str) -> None:
+        import platform
+        import re
+
+        from gosms._base import _user_agent
+
+        assert re.match(self.UA_RE, ua), ua
+        assert ua == _user_agent()
+        assert ua.endswith(f" python/{platform.python_version()}")
+
+    @responses.activate
+    def test_sync_balance_and_blacklist(self, api_key, mock_balance_response):
+        responses.add(responses.POST, f"{BASE_URL}/sms-balance", json=mock_balance_response)
+        responses.add(responses.POST, f"{BL_URL}/check", json=CHECK_RESPONSE)
+        sms = SMS(api_key)
+        sms.balance()
+        sms.blacklist_check(["995555123456"])
+        for call in responses.calls:
+            self._assert_ua(call.request.headers["User-Agent"])
+
+    @pytest.mark.asyncio
+    async def test_async_balance_and_blacklist(self, httpx_mock, api_key, mock_balance_response):
+        httpx_mock.add_response(url=f"{BASE_URL}/sms-balance", json=mock_balance_response)
+        httpx_mock.add_response(method="DELETE", url=BL_URL, json=REMOVE_RESPONSE)
+        async with AsyncSMS(api_key) as sms:
+            await sms.balance()
+            await sms.blacklist_remove(["995555123456"])
+        for req in httpx_mock.get_requests():
+            self._assert_ua(req.headers["User-Agent"])
+
+    @pytest.mark.asyncio
+    async def test_async_lazy_client_has_ua(self, httpx_mock, api_key, mock_balance_response):
+        httpx_mock.add_response(url=f"{BASE_URL}/sms-balance", json=mock_balance_response)
+        sms = AsyncSMS(api_key)  # no context manager -> _get_client path
+        await sms.balance()
+        await sms.close()
+        self._assert_ua(httpx_mock.get_request().headers["User-Agent"])
+
+    def test_version_matches_package(self):
+        import gosms
+        from gosms._base import _user_agent
+
+        assert _user_agent().startswith(f"gosms-python/{gosms.__version__} ")

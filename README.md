@@ -211,6 +211,8 @@ sms = SMS(
 )
 ```
 
+Every request carries a `User-Agent: gosms-python/<sdk version> python/<python version>` header.
+
 ## Error Handling
 
 ```python

@@ -60,7 +60,7 @@ class AsyncSMS(_BaseClient):
     async def __aenter__(self) -> AsyncSMS:
         self._client = httpx.AsyncClient(
             timeout=self._timeout,
-            headers={"Content-Type": "application/json"},
+            headers=self._default_headers(),
         )
         return self
 
@@ -77,7 +77,7 @@ class AsyncSMS(_BaseClient):
         if self._client is None:
             self._client = httpx.AsyncClient(
                 timeout=self._timeout,
-                headers={"Content-Type": "application/json"},
+                headers=self._default_headers(),
             )
         return self._client
 

@@ -57,7 +57,7 @@ class SMS(_BaseClient):
     ) -> None:
         super().__init__(api_key, timeout=timeout, retries=retries, debug=debug)
         self._session = requests.Session()
-        self._session.headers.update({"Content-Type": "application/json"})
+        self._session.headers.update(self._default_headers())
 
     def _make_request(
         self,

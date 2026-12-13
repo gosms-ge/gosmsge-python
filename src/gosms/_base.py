@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import logging
+import platform
 from collections.abc import Sequence
+from functools import cache
 from typing import Any, Union
 
 from gosms.exceptions import GoSmsApiError
@@ -17,6 +19,26 @@ BLACKLIST_REMOVE_MAX = 100
 BLACKLIST_LIST_LIMIT_MAX = 500
 
 logger = logging.getLogger("gosms")
+
+
+@cache
+def _user_agent() -> str:
+    """``gosms-python/<sdk version> python/<x.y.z>``.
+
+    The version comes from the installed distribution's metadata (what was
+    actually published/installed), falling back to ``gosms.__version__`` when
+    the package isn't installed (e.g. running from a source checkout).
+    """
+    try:
+        from importlib.metadata import PackageNotFoundError, version
+
+        try:
+            sdk_version = version("gosms-python")
+        except PackageNotFoundError:
+            from gosms import __version__ as sdk_version
+    except ImportError:  # pragma: no cover
+        from gosms import __version__ as sdk_version
+    return f"gosms-python/{sdk_version} python/{platform.python_version()}"
 
 
 class _BaseClient:
@@ -44,6 +66,9 @@ class _BaseClient:
 
         if debug:
             logging.basicConfig(level=logging.DEBUG)
+
+    def _default_headers(self) -> dict[str, str]:
+        return {"Content-Type": "application/json", "User-Agent": _user_agent()}
 
     def _build_url(self, endpoint: str) -> str:
         return f"{self.BASE_URL}/{endpoint}"
